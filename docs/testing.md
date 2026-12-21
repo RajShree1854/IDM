@@ -51,7 +51,7 @@ Run these from an elevated prompt on a real Windows machine. `status`,
 | 5 | `IDM_Clean_Activate.cmd diag` | Full report, no writes |
 | 6 | `IDM_Clean_Activate.cmd watch -Seconds 5` | Header, no writes, exits |
 | 7 | `IDM_Clean_Activate.cmd` | 7 steps, 8 checks, `REGISTERED`, IDM running |
-| 8 | `IDM_Clean_Activate.cmd status` | `Patched bytes: 33 / 33`, licence `Full`, `Auto update : blocked by patch (manual Help > Check for updates still works)` |
+| 8 | `IDM_Clean_Activate.cmd status` | `Patched bytes: 33 / 33`, licence `Full`, `Auto update : blocked by patch (manual Help > Check for updates still works)`, `Last good build : <version>  (saved for automatic fallback)` |
 | 9 | `IDM_Clean_Activate.cmd restore -Preview` | Plan only, nothing changed |
 | 10 | `IDM_Clean_Activate.cmd restore` | Binary and registry restored, updates active |
 | 11 | `IDM_Clean_Activate.cmd` again | Re-registers, backup reused, checks pass |
@@ -74,6 +74,21 @@ and must keep working. Verify after activation and again after restarting IDM:
 Do not add a firewall rule or `hosts` entry to "prove" the check is off: that also
 breaks the manual check. The block is in `IDM_Clean_Activate.ps1`'s 13th patch
 signature and returns after every activation/restart.
+
+### Latest-first and last-working fallback
+
+Run these after a successful activation:
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | `status` | `Last good build : <version>  (saved for automatic fallback)`; cache exists at `%LOCALAPPDATA%\IDM_Clean\last-good\IDMan.exe` + `last-good.json` |
+| 2 | Run the offline tests | `installer names map to future versions` and `download page parser picks the newest release` pass (39 checks total) |
+| 3 | Normal activation with network | Console says the installed build is up to date or offers the newest official build; newest installer name is discovered from Tonec's page |
+| 4 | Simulate an unsupported new build (test machine/copy only) | Console names the build that could not be patched and restores the last working build saved on this PC, then finishes REGISTERED; if no cache, it uses the pinned known-good build |
+| 5 | Check `%LOCALAPPDATA%\IDM_Clean\last-good\last-good.json` | `Version`, `Label`, `Sha256`, `SavedAt` present; hash matches the cached and live `IDMan.exe` |
+
+Do not test the fallback by leaving a corrupt file in `IDMan.exe.BAK`: the
+activator validates hashes and will refuse rather than restore something bad.
 
 ### About-window button (optional)
 

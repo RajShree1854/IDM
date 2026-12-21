@@ -201,10 +201,12 @@ $script:Invariant = [Globalization.CultureInfo]::InvariantCulture
 $helperTexts = Get-FunctionTexts $activator @(
     'Get-VersionParts', 'Test-VersionOlder', 'Format-Version', 'Format-BuildLabel',
     'Mask-Name', 'Get-Sha256', 'Get-PeInfo', 'Get-EndOfSections', 'Get-ChecksumOffset',
-    'Test-PatchByte', 'Find-PatternOffsets', 'Test-ActivationState'
+    'Test-PatchByte', 'Find-PatternOffsets', 'Test-ActivationState',
+    'ConvertFrom-IdmInstallerName', 'Find-IdmReleaseInHtml'
 )
 foreach ($text in $helperTexts) { . ([scriptblock]::Create($text)) }
 $script:PatternCache = @{}
+$script:DownloadBase = 'https://download.internetdownloadmanager.com/'
 
 Test-Case 'version parsing' {
     Assert-Equal '6.43.20.2' ((Get-VersionParts '6, 43, 20, 2') -join '.')
@@ -222,6 +224,33 @@ Test-Case 'version comparison' {
 Test-Case 'version formatting' {
     Assert-Equal '6.43.20.2' (Format-Version '6, 43, 20, 2')
     Assert-Equal '6.43 build 20' (Format-BuildLabel '6, 43, 20')
+    $true
+}
+Test-Case 'installer names map to future versions' {
+    $a = ConvertFrom-IdmInstallerName 'idman643build21.exe'
+    Assert-Equal '6, 43, 21' $a.Version
+    Assert-Equal '6.43 build 21' $a.Label
+    $b = ConvertFrom-IdmInstallerName 'IDMAN74BUILD1.EXE'
+    Assert-Equal '7, 4, 1' $b.Version
+    Assert-Equal '7.4 build 1' $b.Label
+    $c = ConvertFrom-IdmInstallerName 'idman704build2.exe'
+    Assert-Equal '7, 4, 2' $c.Version
+    Assert-Equal '7.4 build 2' $c.Label
+    Assert-True ($null -eq (ConvertFrom-IdmInstallerName 'idman643build.exe')) 'malformed name accepted'
+    Assert-True ($null -eq (ConvertFrom-IdmInstallerName 'idman643build21.exe.bak')) 'suffixed name accepted'
+    $true
+}
+Test-Case 'download page parser picks the newest release' {
+    $html = '<a href="https://example.invalid/old/idman643build19.exe">old</a>' +
+            '<a href="/idman643build21.exe">current</a>' +
+            '<a href="https://cdn.internetdownloadmanager.com/idman74build1.exe">future</a>' +
+            '<a href="idman704build2.exe">future minor</a>'
+    $rel = Find-IdmReleaseInHtml $html
+    Assert-True ($null -ne $rel) 'no release found'
+    Assert-Equal '7, 4, 2' $rel.Version
+    Assert-Equal '7.4 build 2' $rel.Label
+    Assert-Equal 'https://download.internetdownloadmanager.com/idman704build2.exe' $rel.Url
+    $script:DownloadBase = 'https://download.internetdownloadmanager.com/'
     $true
 }
 Test-Case 'account names are masked' {

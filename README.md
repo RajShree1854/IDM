@@ -137,31 +137,38 @@ registered one. No crack code is included.
 
 ### Automatic install and update
 
-At startup the activator reads Tonec's official download page to find the
-current installer (for example `idman643build20.exe`).
+At startup the activator reads Tonec's official download page and discovers the
+newest installer by its file name (`idmanNNbuildNN.exe`). Discovery is **not
+tied to 6.43**: a future `idman74build1.exe` or any other major/minor/build is a
+candidate too. It always tries that newest official build first.
 
-- **IDM is missing** — it asks: *"Install IDM 6.43 build 20 and activate it?"* `[Y/n]`
-- **IDM is older than the latest build** — it asks: *"Update IDM to the latest build and continue?"* `[Y/n]`
-- **IDM is already the latest build** — no prompt. It verifies the existing patch and licence; if both are good, it finishes with **REGISTERED**.
+- **IDM is missing** — it asks to install the newest official build and activate it. `[Y/n]`
+- **IDM is older than the newest build** — it asks: *"Update IDM to the latest build and continue?"* `[Y/n]`
+- **IDM is already the newest build** — no prompt. It verifies the existing patch and licence; if both are good, it finishes with **REGISTERED**.
 - **The check fails** (offline, page changed) — it continues with the installed build.
 
 When you accept an install or update, it downloads the installer, checks the
 **Authenticode signature** is `Valid` and signed by **Tonec Inc.**, then runs it
 silently with `/skipdlgs`. A tampered download is never executed.
 
-If the official installer cannot be downloaded, fails its signature check, or
-installs an unrecognised build, the activator falls back to these pinned,
-verified installers, in order:
+If the newest build cannot be installed, fails its signature check, or its code
+layout is not recognised, the activator restores **the last build that actually
+activated with a full licence on this PC**. That build is saved automatically at
+`%LOCALAPPDATA%\IDM_Clean\last-good\` after every successful activation. If no
+saved build exists, it falls back to the pinned, verified installers:
 
-| Fallback | Verification |
+| Fallback order | Verification |
 |---|---|
+| Newest official from Tonec's page | Tonec Authenticode signature |
+| Last build that worked on this PC | Saved patched `IDMan.exe` + SHA-256 + full-licence activation |
 | Official 6.43 build 20 | Tonec Authenticode signature (current official URL) |
 | Archived 6.43 build 19.2 | SHA-256 `AB577063...` + Tonec Authenticode signature |
 
-The fallback is a safety net, not a version limit. **Any 6.43 build whose code
-layout matches is supported** — including later builds. If a future build
-changes the code enough that a signature no longer matches, the activator
-refuses to write and reports exactly which site is missing; it never guesses.
+The fallback is a safety net, not a version limit. **Any build whose code layout
+matches is supported.** Future major versions are discovered and tried; if the
+layout is unknown, the activator never guesses or writes blindly — it restores
+the last working build saved on this PC (or the pinned build) and tells you
+exactly which build failed and which one was restored.
 
 ---
 
@@ -398,8 +405,8 @@ so and uses the fallback above instead of claiming a restore it cannot perform.
 
 - Windows 10/11 (64-bit) with Windows PowerShell 5.1 or PowerShell 7
 - **IDM is optional** — if it is missing, the activator offers to install the
-  latest official 6.43 build (~12 MB, Tonec-signed). If that fails it uses the
-  pinned fallbacks above
+  newest official IDM build (~12 MB, Tonec-signed). If that fails it restores
+  the last working build saved on this PC, then uses the pinned fallbacks above
 - Administrator rights for `activate` and `restore` (UAC prompt)
 - Internet access for install/update; use `-NoNetwork` for a strictly offline run
 
@@ -411,10 +418,11 @@ so and uses the fallback above instead of claiming a restore it cannot perform.
 |---------|-----|
 | Window flashes and closes | The launcher always waits for a keypress and prints the exit code. If it still closes, run the `.ps1` from PowerShell to see the error |
 | `NOT REGISTERED` verdict | Send `%LOCALAPPDATA%\IDM_Clean\activate.log`. Every check is logged there and your account name is masked |
-| `signatures did not match` / `not recognised` | The engine refused to write because this build's code layout differs. Nothing was changed. Run `diag` and send the output. `-Force` skips the automatic fallback but still never writes an unrecognised binary |
+| `signatures did not match` / `not recognised` | The engine refused to write because this build's code layout differs. It automatically restores the last build that worked on this PC, then the pinned known-good build if needed. Run `diag` and send the output to add support for the new layout. `-Force` skips the automatic fallback but still never writes an unrecognised binary |
 | Activator asks *"Update IDM to the latest build and continue?"* | **Y** downloads and installs the latest official build, then activates it. **N** keeps the installed build and activates that |
 | *"Could not check for a newer build"* | The official page was unreachable or blocked. The activator uses the installed build and continues |
-| *"Update failed"* | The latest installer could not be downloaded, verified, or its layout was not recognised. The activator automatically falls back to the last verified working build, then activates it. Try again later if needed |
+| *"Update failed"* | The newest installer could not be downloaded, verified, or its layout was not recognised. The activator restores the last build that worked on this PC (or the pinned known-good build), then activates it. Try again later if needed |
+| `Last good build : none saved yet` | Run the activator successfully once. It saves the working patched build under `%LOCALAPPDATA%\IDM_Clean\last-good\` for future automatic fallback |
 | `installed file was modified by another tool` | If `IDMan.exe.BAK` is a pristine **signed** copy of the same build, it is restored automatically before patching. Otherwise the verified fallback installer is used |
 | IDM updated itself and shows Trial again | Run the activator again; updates replace `IDMan.exe` |
 | **"The main IDM executive file is damaged"** box appears during a download | Run the activator again; `status` must show `Patched bytes: 33 / 33` |

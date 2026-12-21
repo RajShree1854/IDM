@@ -6,6 +6,27 @@ project uses semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Automatic discovery of future IDM versions. The download page parser now
+  accepts any `idmanNNbuildNN.exe` name and splits the prefix into major/minor
+  (`643` → 6.43, `74` → 7.4, `704` → 7.04), so activation is not hardcoded to
+  6.43 and will try a future 7.4-style release.
+- A local last-good cache under `%LOCALAPPDATA%\IDM_Clean\last-good\`. Every
+  successful activation saves the final patched `IDMan.exe` plus version and
+  SHA-256 metadata. If a newer official build cannot be patched or fails its
+  live licence check, the activator restores this last working build before the
+  pinned known-good installers.
+- Status reports `Last good build : <version>  (saved for automatic fallback)`.
+
+### Changed
+
+- Activation now always tries the newest official build first, then the last
+  build that actually worked on this PC, then the pinned verified fallback.
+  The console and log name both the failed build and the restored working build.
+- The installer-name and download-page tests cover current and hypothetical
+  future versions; the offline suite is now 39 checks.
+
 ## [3.15.0] - 2026-12-21
 
 ### Added

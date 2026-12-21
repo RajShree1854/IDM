@@ -1,12 +1,14 @@
 <#
-    IDM Clean Activate v3.14.0
+    IDM Clean Activate v3.15.0
     ---------------------------------------------------------------------------
     Registers Internet Download Manager for life using ONLY the documented
     binary patch set + registry values. No third-party crack executable.
 
-    Patch sites are found by byte signature, not fixed offsets, so any 6.43
-    build whose code layout matches is supported (19.x, 20.x, and later).
-    If a signature does not match, nothing is written.
+    Patch sites are found by byte signature, not fixed offsets, so any IDM
+    build discovered on Tonec's download page whose code layout matches is
+    supported (6.43 and future versions). Every activation tries the newest
+    official build first; if it cannot be patched it restores the last working
+    build saved on this PC. If no layout matches, nothing is written.
 
     Modes:
       activate  (default)  Install/update IDM if needed, patch, register, verify.
@@ -78,6 +80,9 @@ catch {
 
 $LogFile = Join-Path $WorkDir 'activate.log'
 $script:RegBackupFile = Join-Path $WorkDir 'registry-backup.json'
+$script:LastGoodDir = Join-Path $WorkDir 'last-good'
+$script:LastGoodExe = Join-Path $script:LastGoodDir 'IDMan.exe'
+$script:LastGoodMeta = Join-Path $script:LastGoodDir 'last-good.json'
 
 function Rotate-Log {
     try {
@@ -1039,6 +1044,85 @@ function Restore-BinaryFromBackup {
 }
 
 # --------------------------------------------------------------------------
+# Last working build on this PC
+# --------------------------------------------------------------------------
+# After a full live check succeeds, a copy of the verified patched binary is
+# saved. If trying a newer official IDM build produces a layout the patch
+# engine does not recognise, this local copy is restored so the PC goes back
+# to the build that was already proven to work here.
+function Test-FullyPatchedImage {
+    param([byte[]]$Bytes)
+    if (-not $Bytes) { return $false }
+    try {
+        $pe = Get-PeInfo $Bytes
+        if (-not $pe.Ok -or $Bytes.Length -ne $pe.End) { return $false }
+        $plan = Get-PatchPlan $Bytes
+        if ($plan.Missing.Count -gt 0 -or $plan.Bad.Count -gt 0) { return $false }
+        foreach ($p in $plan.Entries) {
+            if ($Bytes[$p.Off] -ne $p.New) { return $false }
+        }
+        return $true
+    }
+    catch { return $false }
+}
+
+function Get-LastGoodState {
+    if (-not (Test-Path -LiteralPath $script:LastGoodMeta) -or -not (Test-Path -LiteralPath $script:LastGoodExe)) { return $null }
+    try {
+        $meta = Get-Content -LiteralPath $script:LastGoodMeta -Raw -ErrorAction Stop | ConvertFrom-Json
+        if (-not $meta -or -not $meta.Version -or -not $meta.Sha256) { return $null }
+        $bytes = [IO.File]::ReadAllBytes($script:LastGoodExe)
+        if ((Get-Sha256 $bytes) -ne [string]$meta.Sha256) { return $null }
+        if (-not (Test-FullyPatchedImage $bytes)) { return $null }
+        if ((Get-IdmVersion $script:LastGoodExe) -ne [string]$meta.Version) { return $null }
+        return $meta
+    }
+    catch { return $null }
+}
+
+function Save-LastGoodState {
+    param([byte[]]$Bytes, [string]$Version, [string]$Sha256)
+    try {
+        if (-not $Bytes -or -not $Version -or -not $Sha256) { return $false }
+        if (-not (Test-FullyPatchedImage $Bytes)) { return $false }
+        if (-not (Test-Path -LiteralPath $script:LastGoodDir)) {
+            New-Item -ItemType Directory -Path $script:LastGoodDir -Force -ErrorAction Stop | Out-Null
+        }
+        Write-BytesAtomic -Path $script:LastGoodExe -Bytes $Bytes
+        $actual = (Get-FileHash -LiteralPath $script:LastGoodExe -Algorithm SHA256).Hash
+        if ($actual -ne $Sha256) { return $false }
+        $meta = [pscustomobject]@{
+            Version = $Version
+            Label   = (Format-BuildLabel $Version)
+            Sha256  = $actual
+            SavedAt = (Get-Date).ToString('o', $script:Invariant)
+        }
+        $tmp = $script:LastGoodMeta + '.tmp'
+        Set-Content -LiteralPath $tmp -Value ($meta | ConvertTo-Json) -Encoding UTF8 -ErrorAction Stop
+        if (Test-Path -LiteralPath $script:LastGoodMeta) {
+            Remove-Item -LiteralPath $script:LastGoodMeta -Force -ErrorAction Stop
+        }
+        Move-Item -LiteralPath $tmp -Destination $script:LastGoodMeta -Force -ErrorAction Stop
+        return $true
+    }
+    catch { return $false }
+}
+
+function Restore-LastGoodIdm {
+    if (-not $script:IDMExe) { return $null }
+    $meta = Get-LastGoodState
+    if (-not $meta) { return $null }
+    $bytes = [IO.File]::ReadAllBytes($script:LastGoodExe)
+    Stop-Idm
+    Write-BytesAtomic -Path $script:IDMExe -Bytes $bytes
+    $actual = Get-Sha256 ([IO.File]::ReadAllBytes($script:IDMExe))
+    if ($actual -ne [string]$meta.Sha256) { throw 'Restored last-working build hash mismatch.' }
+    $ver = Get-IdmVersion $script:IDMExe
+    if ($ver -ne [string]$meta.Version) { throw 'Restored last-working build version mismatch.' }
+    return $ver
+}
+
+# --------------------------------------------------------------------------
 # Download / install
 # --------------------------------------------------------------------------
 function Test-TonecInstaller {
@@ -1160,8 +1244,9 @@ function Install-IdmPackage {
 
 function Install-LatestIdm {
     param($Release)
+    $label = if ($Release.Label) { [string]$Release.Label + ' (official)' } else { 'newest official IDM' }
     $package = [pscustomobject]@{
-        Label      = ('6.43 build ' + $Release.Build + ' (official)')
+        Label      = $label
         Url        = $Release.Url
         Sha256     = $null
         MinVersion = $Release.Version
@@ -1189,23 +1274,67 @@ function Install-KnownGoodIdm {
 # --------------------------------------------------------------------------
 # Update discovery
 # --------------------------------------------------------------------------
+# Official installer filenames encode the version. For example
+# idman643build21.exe is 6.43 build 21, and idman74build1.exe would be
+# 7.4 build 1. Parsing the filename instead of hardcoding 6.43 lets a future
+# major release be discovered without changing this script.
+function ConvertFrom-IdmInstallerName {
+    param([string]$Name)
+    if ([string]::IsNullOrEmpty($Name)) { return $null }
+    try {
+        $m = [regex]::Match($Name, '(?i)^idman([0-9]+)build([0-9]+)\.exe$')
+        if (-not $m.Success) { return $null }
+        $prefix = $m.Groups[1].Value
+        if ($prefix.Length -lt 1) { return $null }
+        $major = [int]$prefix.Substring(0, 1)
+        $minor = if ($prefix.Length -gt 1) { [int]$prefix.Substring(1) } else { 0 }
+        $build = [int]$m.Groups[2].Value
+        $version = ('{0}, {1}, {2}' -f $major, $minor, $build)
+        return [pscustomobject]@{
+            Build   = $build
+            Version = $version
+            Label   = (Format-BuildLabel $version)
+            Name    = $m.Value
+        }
+    }
+    catch { return $null }
+}
+
+function Find-IdmReleaseInHtml {
+    param([string]$Html)
+    if ([string]::IsNullOrEmpty($Html)) { return $null }
+    $best = $null
+    $linkPattern = '(?i)(?<url>https?://[^"''\s<>?#]+/idman[0-9]+build[0-9]+\.exe|/idman[0-9]+build[0-9]+\.exe|idman[0-9]+build[0-9]+\.exe)'
+    foreach ($m in [regex]::Matches($Html, $linkPattern)) {
+        $raw = $m.Groups['url'].Value
+        $fileName = [regex]::Match($raw, '(?i)(idman[0-9]+build[0-9]+\.exe)$').Groups[1].Value
+        $info = ConvertFrom-IdmInstallerName $fileName
+        if (-not $info) { continue }
+        if ($raw -match '(?i)^https?://') { $url = $raw }
+        else { $url = $script:DownloadBase.TrimEnd('/') + '/' + $fileName }
+        $candidate = [pscustomobject]@{
+            Build    = $info.Build
+            Version  = $info.Version
+            Label    = $info.Label
+            Url      = $url
+            FileName = $info.Name
+        }
+        if (-not $best -or (Test-VersionOlder $best.Version $candidate.Version)) {
+            $best = $candidate
+        }
+    }
+    return $best
+}
+
 function Get-LatestIdmRelease {
     if ($script:NoUpdate) { return $null }
     for ($attempt = 1; $attempt -le 2; $attempt++) {
         try {
             $html = (Invoke-WebRequest -Uri $script:DownloadPage -UseBasicParsing -TimeoutSec 30 `
                 -MaximumRedirection 5 -Headers @{ 'User-Agent' = $script:UserAgent }).Content
-            $found = [regex]::Matches($html, '(?i)idman643build(\d+)\.exe')
-            if ($found.Count -eq 0) { return $null }
-            $build = ($found | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Maximum).Maximum
-            $url = $script:DownloadBase + 'idman643build' + $build + '.exe'
-            $urlMatch = [regex]::Match($html, '(?i)https?://[^"''\s<>]+/idman643build' + $build + '\.exe')
-            if ($urlMatch.Success) { $url = $urlMatch.Value }
-            return [pscustomobject]@{
-                Build   = $build
-                Version = ('6, 43, ' + $build)
-                Url     = $url
-            }
+            $release = Find-IdmReleaseInHtml $html
+            if ($release) { return $release }
+            return $null
         }
         catch {
             Say-LogOnly ('  update check attempt ' + $attempt + ' failed: ' + $_.Exception.Message)
@@ -1307,15 +1436,45 @@ function Invoke-IdmPreflight {
                     $installed = $afterVer
                     Say ('        continuing with the installed build ' + (Format-Version $installed) + '.') 'Gray'
                 }
-                elseif (-not $Force -and -not $script:NoNetwork) {
-                    Say '        the installed build is not recognised; falling back to a known-good build ...' 'Yellow'
-                    try {
-                        Install-KnownGoodIdm
-                        $installed = Get-IdmVersion $script:IDMExe
-                        Say ('        installed fallback: ' + (Format-Version $installed)) 'DarkGray'
+                elseif (-not $Force) {
+                    $tryVer = if ($afterVer) { $afterVer } else { $latest.Version }
+                    $restoredVer = $null
+                    $localGood = $null
+                    try { $localGood = Get-LastGoodState } catch { $localGood = $null }
+                    if ($localGood -and ([string]$localGood.Version -ne [string]$tryVer)) {
+                        Say ('        newest build ' + (Format-Version ([string]$tryVer)) + ' could not be patched; restoring the last working build ' + (Format-Version ([string]$localGood.Version)) + ' saved on this PC ...') 'Yellow'
+                        try {
+                            $restoreVer = Restore-LastGoodIdm
+                            if ($restoreVer) {
+                                $restoreBytes = [IO.File]::ReadAllBytes($script:IDMExe)
+                                $restorePlan = Get-PatchPlan $restoreBytes
+                                if ($restorePlan.Missing.Count -eq 0 -and $restorePlan.Bad.Count -eq 0) {
+                                    $restoredVer = $restoreVer
+                                    $installed = $restoreVer
+                                    Say ('        restored last working build ' + (Format-Version $restoreVer) + ' from this PC''s cache.') 'Green'
+                                }
+                            }
+                        }
+                        catch {
+                            Say ('        last working build restore failed: ' + $_.Exception.Message) 'Yellow'
+                        }
                     }
-                    catch {
-                        throw ('Could not update or restore a known-good IDM build: ' + $_.Exception.Message)
+                    if (-not $restoredVer) {
+                        if (-not $script:NoNetwork) {
+                            Say '        the newest build is not recognised and no usable last working build is saved; falling back to a pinned known-good build ...' 'Yellow'
+                            try {
+                                Install-KnownGoodIdm
+                                $installed = Get-IdmVersion $script:IDMExe
+                                Say ('        installed pinned fallback: ' + (Format-Version $installed)) 'DarkGray'
+                            }
+                            catch {
+                                throw ('Could not update or restore a working IDM build: ' + $_.Exception.Message)
+                            }
+                        }
+                        else {
+                            Say '        no usable last working build is saved and -NoNetwork prevents a fallback install.' 'Yellow'
+                            Say '        activation will report the unrecognised build without writing to it.' 'Gray'
+                        }
                     }
                 }
                 else {
@@ -1571,6 +1730,8 @@ switch ($Mode) {
         else {
             Say '  Auto update     : not blocked until activation patches this build' 'Yellow'
         }
+        $lastGood = Get-LastGoodState
+        Say ('  Last good build : ' + $(if ($lastGood) { (Format-Version ([string]$lastGood.Version)) + '  (saved for automatic fallback)' } else { 'none saved yet' }))
         Say ('  Backup          : ' + $(if ($backup) { (Split-Path -Leaf $backup) + '  (' + (Format-Version (Get-IdmVersion $backup)) + ', pristine)' } else { 'none found' }))
         Say ('  Registry backup : ' + $(if (Test-Path -LiteralPath $script:RegBackupFile) { 'saved' } else { 'not saved' }))
         $missingIntegration = Get-MissingIntegrationFiles
@@ -1926,24 +2087,55 @@ switch ($Mode) {
                 }
             }
 
-            # Last resort: install a known-good build, unless -Force says not
-            # to touch the installed version.
-            if (-not $supported -and -not $Force -and -not $script:NoNetwork) {
-                Say ''
-                Say '        Installing a known-good 6.43 build ...' 'Yellow'
-                try {
-                    Install-KnownGoodIdm
-                    $ver = Get-IdmVersion $script:IDMExe
-                    $bytes = [IO.File]::ReadAllBytes($script:IDMExe)
-                    $plan = Get-PatchPlan $bytes
-                    $supported = ($plan.Missing.Count -eq 0 -and $plan.Bad.Count -eq 0)
-                    if (-not $supported) { throw ('Installed build is still not recognised: ' + $ver) }
-                    Say ('        installed: ' + (Format-Version $ver) + '  (' + $plan.Total + ' patch bytes)') 'DarkGray'
+            # Last resort: restore the last build that actually activated on
+            # this PC (local cache, works offline), then try the pinned
+            # installer fallback. -Force skips both, but never bypasses refusal.
+            if (-not $supported -and -not $Force) {
+                $restoredLocal = $false
+                $localGood = $null
+                try { $localGood = Get-LastGoodState } catch { $localGood = $null }
+                if ($localGood) {
+                    Say ''
+                    Say ('        This build is not recognised; trying the last working build saved on this PC (' + (Format-Version ([string]$localGood.Version)) + ') ...') 'Yellow'
+                    try {
+                        $restoredVer = Restore-LastGoodIdm
+                        if ($restoredVer) {
+                            $ver = Get-IdmVersion $script:IDMExe
+                            $bytes = [IO.File]::ReadAllBytes($script:IDMExe)
+                            $plan = Get-PatchPlan $bytes
+                            $supported = ($plan.Missing.Count -eq 0 -and $plan.Bad.Count -eq 0)
+                            if ($supported -and ([string]$ver -eq [string]$restoredVer)) {
+                                $restoredLocal = $true
+                                $installed = $ver
+                                Say ('        restored last working build ' + (Format-Version $ver) + ' saved on this PC.') 'Green'
+                            }
+                        }
+                    }
+                    catch {
+                        Say ('        last working build restore failed: ' + $_.Exception.Message) 'Yellow'
+                    }
                 }
-                catch {
-                    Fail ('Could not install a recognised build: ' + $_.Exception.Message)
-                    Say '  Nothing was written to IDMan.exe.' 'Gray'
-                    exit 1
+                else {
+                    Say ''
+                    Say '        No last working build is saved on this PC yet.' 'Gray'
+                }
+
+                if (-not $supported -and -not $restoredLocal -and -not $script:NoNetwork) {
+                    Say '        Installing the pinned known-good build ...' 'Yellow'
+                    try {
+                        Install-KnownGoodIdm
+                        $ver = Get-IdmVersion $script:IDMExe
+                        $bytes = [IO.File]::ReadAllBytes($script:IDMExe)
+                        $plan = Get-PatchPlan $bytes
+                        $supported = ($plan.Missing.Count -eq 0 -and $plan.Bad.Count -eq 0)
+                        if (-not $supported) { throw ('Installed build is still not recognised: ' + $ver) }
+                        Say ('        installed pinned fallback: ' + (Format-Version $ver) + '  (' + $plan.Total + ' patch bytes)') 'DarkGray'
+                    }
+                    catch {
+                        Fail ('Could not install a recognised build: ' + $_.Exception.Message)
+                        Say '  Nothing was written to IDMan.exe.' 'Gray'
+                        exit 1
+                    }
                 }
             }
 
@@ -2131,18 +2323,38 @@ switch ($Mode) {
         Say ''
 
         # If the live licence check failed, do not leave a broken binary
-        # behind: restore the pristine backup for this exact build.
+        # behind. Prefer the last build that actually worked on this PC;
+        # otherwise restore the pristine backup for this exact build.
         if (-not $isFull) {
-            $restorePath = Find-BackupForVersion $ver
-            if (-not $restorePath) { $restorePath = $script:IDMBak }
-            if ($restorePath -and (Test-Path -LiteralPath $restorePath) -and
-                ((Get-IdmVersion $restorePath) -eq $ver) -and (Test-PristineBackup $restorePath)) {
-                Say '        restoring the pristine backup because the licence check failed ...' 'Yellow'
-                Stop-Idm
-                try { Restore-BinaryFromBackup $restorePath } catch { }
-                Say '        restored; no changes were kept.' 'Yellow'
-                Say ''
+            $restoredLastGood = $false
+            if (-not $Force) {
+                $lastGood = Get-LastGoodState
+                if ($lastGood -and ([string]$lastGood.Version -ne $ver)) {
+                    Say ('        build ' + (Format-Version $ver) + ' failed the live licence check; restoring last working build ' + (Format-Version ([string]$lastGood.Version)) + ' saved on this PC ...') 'Yellow'
+                    try {
+                        $restoredVer = Restore-LastGoodIdm
+                        if ($restoredVer) {
+                            Say ('        restored last working build ' + (Format-Version $restoredVer) + ' from this PC''s cache.') 'Yellow'
+                            $restoredLastGood = $true
+                        }
+                    }
+                    catch {
+                        Say ('        last working build restore failed: ' + $_.Exception.Message) 'Yellow'
+                    }
+                }
             }
+            if (-not $restoredLastGood) {
+                $restorePath = Find-BackupForVersion $ver
+                if (-not $restorePath) { $restorePath = $script:IDMBak }
+                if ($restorePath -and (Test-Path -LiteralPath $restorePath) -and
+                    ((Get-IdmVersion $restorePath) -eq $ver) -and (Test-PristineBackup $restorePath)) {
+                    Say '        restoring the pristine backup because the licence check failed ...' 'Yellow'
+                    Stop-Idm
+                    try { Restore-BinaryFromBackup $restorePath } catch { }
+                    Say '        restored; no changes were kept.' 'Yellow'
+                }
+            }
+            Say ''
         }
 
         # Integration components are a separate concern from the licence: if
@@ -2190,14 +2402,21 @@ switch ($Mode) {
 
         $failed = @($checks | Where-Object { -not $_.Ok })
         if ($failed.Count -eq 0) {
+            if (Save-LastGoodState -Bytes $disk -Version $ver -Sha256 $diskHash) {
+                Say ('  Saved last working build: ' + (Format-Version $ver) + ' (automatic fallback for future builds).') 'DarkGray'
+            }
+            else {
+                Say '  warning: could not save the last working build for automatic fallback.' 'Yellow'
+            }
             Say '  ============================================================' 'Green'
             Say '   REGISTERED - IDM now has a full, permanent licence.' 'Green'
             Say '  ============================================================' 'Green'
             Say ''
             Say '   IDM is open now: Help -> About should say "Full".' 'Gray'
-            Say '   If IDM updates to a newer build, run this activator again.' 'Yellow'
-            Say '   The signature engine will try the new build; if it cannot' 'Gray'
-            Say '   recognise the code layout it refuses without writing anything.' 'Gray'
+            Say '   Every activation tries Tonec''s newest official build first.' 'Gray'
+            Say '   If a newer build cannot be patched or fails its licence check,' 'Gray'
+            Say '   the activator restores the last working build saved on this PC' 'Gray'
+            Say ('   (currently ' + (Format-Version $ver) + '), or the pinned known-good build.') 'Gray'
             Say ''
             exit 0
         }

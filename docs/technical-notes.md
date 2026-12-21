@@ -236,13 +236,27 @@ integrity instead of inheriting the elevated token.
 | Source | Checks |
 |---|---|
 | Official "latest" from the download page | Authenticode `Valid`, subject `CN=Tonec Inc.` |
+| Last working build saved on this PC | SHA-256 + fully patched image + recorded version |
 | Pinned build 20 | Authenticode + exact SHA-256 |
 | Archived build 19.2 | Authenticode + exact SHA-256 |
+
+The download page is parsed for any installer named `idmanNNbuildNN.exe`, not
+just `idman643buildNN.exe`. The numeric prefix is split into major and minor
+(`643` → 6.43, `74` → 7.4, `704` → 7.04), so future major versions are
+discovered without a hardcoded 6.43 gate. The newest full release found on the
+page is tried first; unrelated links and malformed names are ignored.
 
 The installer runs with `/skipdlgs`. Non-zero exit codes other than 3010 (reboot
 required) fail the install. After installation the activator waits for
 `IDMan.exe` to appear, checks the file version is not older than expected, and
 requires the patch engine to recognise the result.
+
+After every fully successful activation the final patched `IDMan.exe` is saved
+under `%LOCALAPPDATA%\IDM_Clean\last-good\` with a JSON record of its version and
+SHA-256. A saved file is only used if the hash, version and all 33 patch bytes
+still validate. If a newly installed build is unsupported or fails its live
+licence check, the activator restores this local last-good build before trying
+the pinned known-good installers. The local restore needs no network access.
 
 ---
 
@@ -293,10 +307,21 @@ Earlier measurement on 6.43 build 20 (2026-12-06) showed IDM contacted
 than a registry value. A firewall rule or `hosts` entry is still deliberately
 **not** used: it breaks manual checks and adds a *"Permission denied"* popup.
 
-Updates are not blocked by this patch. The activator still always tries the
-newest official build first; if a future build changes the helper or any other
-signature, the patch engine reports the missing signature and falls back to the
-last verified working build (or refuses safely when no fallback applies).
+Updates are not blocked by this patch. On every normal activation the activator
+discovers the newest official installer from Tonec's page — including future
+major versions such as 7.4 — and tries it first. If a future build changes the
+helper or any other signature, the patch engine reports the missing signature
+and never writes to an unknown layout. The fallback order is:
+
+1. newest official build from Tonec's page;
+2. the last build that activated with a full licence on this PC;
+3. the pinned verified build 20, then archived build 19.2.
+
+A missing online check, `-NoUpdate` or `-NoNetwork` does not prevent a local
+last-good restore; only the pinned installer fallback needs the network. There
+is no hardcoded 6.43 version gate: the page parser accepts any
+`idmanNNbuildNN.exe` name, and only the byte signatures decide whether a build
+can be patched.
 
 ---
 
