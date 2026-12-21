@@ -271,10 +271,10 @@ field and the Certificate Table entry), so they do not depend on the build:
 - Section bounds are validated before anything is written.
 - The file is truncated at the end of its last PE section, which removes the
   now-invalid certificate table.
-- On both verified builds the result is **byte-identical** to the known-good
+- On every verified build the result is **byte-identical** to the known-good
   registered binary — `selftest` proves this with a SHA-256 comparison.
 
-This is why the same script handles 19.2, 20.2, and later builds. If a future
+This is why the same script handles 19.2, 20.2, 21.8, and later builds. If a future
 build changes the code enough that a signature no longer matches, run `diag`
 and send the output to add the new signature.
 

@@ -180,9 +180,9 @@ $futureAst = Get-Assignment $activator '$script:FarFutureDate'
 . ([scriptblock]::Create($patchedAst.Extent.Text))
 . ([scriptblock]::Create($futureAst.Extent.Text))
 
-Test-Case 'known-good table has both verified builds' {
-    Assert-Equal 2 $script:KnownGood.Count
-    Assert-Equal 2 $script:KnownPatched.Count
+Test-Case 'known-good table has all verified builds' {
+    Assert-Equal 3 $script:KnownGood.Count
+    Assert-Equal 3 $script:KnownPatched.Count
     foreach ($key in $script:KnownGood.Keys) {
         Assert-True ($key -match '^[0-9A-F]{64}$') 'pristine hash is not SHA-256 hex'
         $patched = $script:KnownGood[$key].Patched

@@ -165,7 +165,9 @@ $script:PatchSignatures = @(
     @{ Name = 'registration check'; Pattern = '84 C0 ?? 2A 80 7C 24 07 00 75 23'; Count = 2; Offsets = @(2); Orig = @(0x74); New = @(0xEB) },
 
     # Trial-expired branch: `jnz rel32` -> `nop / jmp rel32` (always taken).
-    @{ Name = 'trial branch'; Pattern = '2B C2 83 F8 02 ?? ?? ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 0F 85 ?? ?? ?? ?? 8D 8D C4 FE 01 00'; Count = 1; Offsets = @(5,6); Orig = @(0x0F,0x85); New = @(0x90,0xE9) },
+    # The trailing `lea ecx,[ebp-disp32]` displacement differs between builds
+    # (C4 FE 01 00 on build 20, 24 FF 01 00 on build 21), so it is wildcarded.
+    @{ Name = 'trial branch'; Pattern = '2B C2 83 F8 02 ?? ?? ?? ?? ?? ?? E8 ?? ?? ?? ?? 85 C0 0F 85 ?? ?? ?? ?? 8D 8D ?? ?? ?? ??'; Count = 1; Offsets = @(5,6); Orig = @(0x0F,0x85); New = @(0x90,0xE9) },
 
     # Download nag: `cmp [..],0 / je +0x0D` -> `jmp +0x0D`.
     @{ Name = 'download nag'; Pattern = '83 3D ?? ?? ?? ?? 00 ?? 0D E8 ?? ?? ?? ?? 85 C0 0F 84'; Count = 1; Offsets = @(7); Orig = @(0x74); New = @(0xEB) },
@@ -198,10 +200,15 @@ $script:KnownGood = @{
         Label   = '6.43.20.2'
         Patched = '7DC3C3428956E33606548468D485B3663BCB732F2AED30B46529DB2FEF88631C'
     }
+    'B5D1156CF5C2503BC87FC8A43A9BA9D87ADB21FE7E00D4FD0839FED14F0601B2' = [pscustomobject]@{
+        Label   = '6.43.21.8'
+        Patched = '65FDC26512A9118C09C2366CA30078CF24F3458F282DC2EA9ADA0EDD3ADDA535'
+    }
 }
 $script:KnownPatched = @{
     'BF64852A895952625560D29DFADC77BAFF183DFEEF0AD8FBAA054DFCD8992C07' = '6.43.19.2'
     '7DC3C3428956E33606548468D485B3663BCB732F2AED30B46529DB2FEF88631C' = '6.43.20.2'
+    '65FDC26512A9118C09C2366CA30078CF24F3458F282DC2EA9ADA0EDD3ADDA535' = '6.43.21.8'
 }
 
 # Pinned fallback installers, tried in order. The first entry is Tonec's

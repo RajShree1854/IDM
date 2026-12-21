@@ -23,7 +23,7 @@ It exits `0` only when every check passes.
 - **Patch table** — exactly 12 signatures, 24 signature bytes, 30 bytes including
   the 6 PE header bytes; every signature has matching `Offsets`/`Orig`/`New`
   counts; every pattern token is hex or `??`.
-- **Known-good references** — both verified builds, valid SHA-256 strings, and a
+- **Known-good references** - every verified build, valid SHA-256 strings, and a
   consistent pristine → patched mapping.
 - **Helpers** — version parsing and comparison, version formatting, name
   masking, SHA-256, the wildcard pattern scanner, PE rejection of non-PE input,

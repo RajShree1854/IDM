@@ -35,6 +35,10 @@ project uses semantic versioning.
   1999 and treat the hint as overdue.
 - `status` states plainly that the automatic check is IDM-managed and cannot be
   turned off without breaking the manual check.
+- The trial-branch signature now wildcards its trailing `lea` displacement, so
+  IDM 6.43 build 21 (6.43.21.8) is recognised and patched. The plan is still
+  30 bytes and build 20 remains verified. Build 21's pristine and patched hashes
+  are in the known-good tables.
 
 ## [3.14.0] - 2026-12-06
 
