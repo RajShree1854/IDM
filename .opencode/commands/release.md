@@ -18,8 +18,9 @@ Steps:
    otherwise publish with `gh release create`.
 7. Confirm the release assets are only:
 
-   `IDM_Clean_Activate.ps1`, `IDM_Clean_Activate.cmd`, `bootstrap.ps1`,
-   `diag.ps1`, `watch.ps1`, `SHA256SUMS`.
+   `IDM_Clean_Activate.ps1`, `IDM_Clean_Activate.cmd`, `IDM_Clean_Update.cmd`,
+   `IDM_Clean_About.ps1`, `bootstrap.ps1`, `diag.ps1`, `watch.ps1`,
+   `SHA256SUMS`.
 
 Never upload `IDM_6.4x_Crack_v*.exe` or `.zip`. Never publish hashes you did not
 compute from the files being attached.

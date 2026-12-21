@@ -4,6 +4,38 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the
 project uses semantic versioning.
 
+## [Unreleased]
+
+### Added
+
+- Optional `IDM_Clean_Update.cmd` desktop entry point. It checks the current
+  state, installs or activates IDM when needed, and then opens About.
+- Optional `IDM_Clean_About.ps1`. It opens IDM's real About window and swaps the
+  native **Check for Update** button (control 1161) for one that runs the full
+  status/update flow. `IDMan.exe` is never modified and no background process is
+  left running.
+- Tests for the update launcher, the About-window command/control IDs, and the
+  rule that the helper never reads the account name.
+
+### Fixed
+
+- A fresh install failed while verifying the downloaded installer: the message
+  passed a bare `+` as the colour argument, so `Write-Host` rejected it. The
+  concatenation is now parenthesised, and a test fails the suite if any `Say`
+  call ever binds `+` as a colour again.
+
+### Changed
+
+- The firewall-style update block is gone: **Help → Check for updates** works
+  again. Measurement showed IDM contacted its update server even with `LstCheck`,
+  `CheckUpdtVM` and `LastCheckQU` pushed forward, so the automatic check is not
+  claimed to be disabled anywhere. A successful check with no newer release is
+  silent; only a real new release shows IDM's notice.
+- `LstCheck` now uses a four-digit year (`12/31/2099`) so IDM cannot read it as
+  1999 and treat the hint as overdue.
+- `status` states plainly that the automatic check is IDM-managed and cannot be
+  turned off without breaking the manual check.
+
 ## [3.14.0] - 2026-12-06
 
 ### Added

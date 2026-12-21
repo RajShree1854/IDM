@@ -32,6 +32,9 @@ These are not preferences. Breaking one is a bug:
 8. **ASCII, no BOM, LF** in `.ps1` files. `.cmd` must stay CRLF
    (`.gitattributes`). Release assets are hashed, so they must stay byte-identical
    to the raw files `bootstrap.ps1` downloads.
+9. **The About button is UI-only.** `IDM_Clean_About.ps1` must never write to
+   `IDMan.exe`, inject code, install a service or scheduled task, or leave a
+   background process running after the About window closes.
 
 ## Repository map
 
@@ -39,6 +42,8 @@ These are not preferences. Breaking one is a bug:
 |---|---|
 | `IDM_Clean_Activate.ps1` | All logic: discovery, patch engine, registry, modes |
 | `IDM_Clean_Activate.cmd` | Launcher (CRLF, exit code, pause) |
+| `IDM_Clean_Update.cmd` | Optional one-click install/check then About (CRLF) |
+| `IDM_Clean_About.ps1` | Optional About-window button replacement (UI only) |
 | `bootstrap.ps1` | `irm ... \| iex` downloader, commit-pinned |
 | `diag.ps1` / `watch.ps1` | Read-only remote helpers |
 | `tools/Test-Project.ps1` | Offline test harness (syntax, constants, helpers) |
@@ -56,6 +61,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Project.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File IDM_Clean_Activate.ps1 -Mode status
 powershell -NoProfile -ExecutionPolicy Bypass -File IDM_Clean_Activate.ps1 -Mode selftest
 powershell -NoProfile -ExecutionPolicy Bypass -File IDM_Clean_Activate.ps1 -Mode preview -NoNetwork
+
+# Optional desktop flow (checks state, activates if needed, then opens About)
+IDM_Clean_Update.cmd
 ```
 
 `activate` and `restore` self-elevate. To test them unattended, start the script

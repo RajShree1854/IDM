@@ -49,6 +49,8 @@ jobs:
           $files = @(
             'IDM_Clean_Activate.ps1',
             'IDM_Clean_Activate.cmd',
+            'IDM_Clean_Update.cmd',
+            'IDM_Clean_About.ps1',
             'bootstrap.ps1',
             'diag.ps1',
             'watch.ps1'
@@ -80,6 +82,8 @@ jobs:
           $assets = @(
             'IDM_Clean_Activate.ps1',
             'IDM_Clean_Activate.cmd',
+            'IDM_Clean_Update.cmd',
+            'IDM_Clean_About.ps1',
             'bootstrap.ps1',
             'diag.ps1',
             'watch.ps1',

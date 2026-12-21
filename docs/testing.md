@@ -55,6 +55,41 @@ Run these from an elevated prompt on a real Windows machine. `status`,
 | 9 | `IDM_Clean_Activate.cmd restore -Preview` | Plan only, nothing changed |
 | 10 | `IDM_Clean_Activate.cmd restore` | Binary and registry restored, updates active |
 | 11 | `IDM_Clean_Activate.cmd` again | Re-registers, backup reused, checks pass |
+| 12 | `status` after activation | `Update check : last recorded 12/31/2099 (best-effort hint only)` |
+| 13 | **Help → Check for updates** in IDM | Reaches Tonec and answers normally (no firewall error) |
+
+### Automatic update check
+
+Measured on 6.43 build 20: IDM contacts its update server even with `LstCheck`,
+`CheckUpdtVM` and `LastCheckQU` pushed forward, so no registry value is claimed
+to disable the check. Verify the honest behaviour instead:
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Let IDM run for ~15 minutes after activation | No popup; a silent check with no newer release shows nothing |
+| 2 | **Help → Check for updates** | Connects normally, "You are using the latest version" |
+| 3 | Check the download list | No "Permission denied" box, no forced upgrade |
+
+Do not add a firewall rule or `hosts` entry to "prove" the check is off: that also
+breaks the manual check, which is the behaviour being protected.
+
+### About-window button (optional)
+
+These use `IDM_Clean_Update.cmd`, `IDM_Clean_Activate.ps1` and
+`IDM_Clean_About.ps1` in one folder.
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Double-click `IDM_Clean_Update.cmd` with IDM already registered | Console checks status, then IDM's About opens with `Check for Updates` |
+| 2 | Click the replacement button | About closes; the normal activator console opens and does its status/update flow |
+| 3 | Close About with its Close button | Helper exits; IDM's native button is restored |
+| 4 | Open **Help → About** directly in IDM | IDM's original `Check for Update` button is shown |
+| 5 | Run the helper with `-Test` | It opens About and swaps the button, but a click only logs `TEST: would start the activator now` |
+
+On a clean VM with no IDM, step 1 must offer the verified install first and only
+open About after the activation check passes. Cancelling the install must leave
+the batch at its "still not fully registered" message, not open a broken About
+window.
 
 ### Elevation
 

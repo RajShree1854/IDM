@@ -180,9 +180,12 @@ $script:PatchSignatures = @(
 $script:BaseSiteCount = 2 + 4 +
     (($script:PatchSignatures | ForEach-Object { $_.Offsets.Count * $_.Count } | Measure-Object -Sum).Sum)
 
-# IDM has no documented switch to disable its update check. LstCheck is pushed
-# forward as a best-effort hint only and is never counted as a success criterion.
-$script:FarFutureDate = '12/31/99'
+# IDM has no documented switch to turn its update check off, and blocking the
+# update server also breaks Help > Check for updates. Measured on 6.43 build 20:
+# IDM still contacted its home site with LstCheck and CheckUpdtVM set, so no
+# registry value can honestly claim to disable the check. LstCheck is recorded as
+# a best-effort hint only and is never part of the success verdict.
+$script:FarFutureDate = '12/31/2099'
 
 # Known-good references. Input hash -> expected patched hash. Used by selftest
 # and to prove the engine produced exactly the known-good registered binary.
@@ -1116,7 +1119,7 @@ function Install-IdmPackage {
     Say ('  Source : ' + $Package.Url) 'DarkGray'
     $null = Invoke-DownloadVerified -Url $Package.Url -OutFile $file `
         -ExpectedSha256 $Package.Sha256 -ReuseIfValid:([bool]$Package.Sha256)
-    Say '  Installer verified (Tonec signature' + $(if ($Package.Sha256) { ' + SHA-256' } else { '' }) + ').' 'Green'
+    Say ('  Installer verified (Tonec signature' + $(if ($Package.Sha256) { ' + SHA-256' } else { '' }) + ').') 'Green'
 
     Stop-Idm
     Say '  Running the installer silently (/skipdlgs) ...' 'Gray'
@@ -1526,6 +1529,7 @@ switch ($Mode) {
         Say ('  idmvers         : ' + $(if ($null -eq $idmvers) { '<absent>' } else { $idmvers }))
         Say ('  AdvIntDriver    : ' + $(if ($null -eq (Get-RegValue $script:HklmIdm 'AdvIntDriverEnabled2')) { '<absent>' } else { Get-RegValue $script:HklmIdm 'AdvIntDriverEnabled2' }))
         Say ('  Update check    : last recorded ' + $(if ($null -eq $lstCheck) { '<absent>' } else { $lstCheck }) + ' (best-effort hint only)')
+        Say '  Auto update     : IDM checks on its own and this cannot be turned off without breaking the manual check' 'DarkGray'
         Say ('  Backup          : ' + $(if ($backup) { (Split-Path -Leaf $backup) + '  (' + (Format-Version (Get-IdmVersion $backup)) + ', pristine)' } else { 'none found' }))
         Say ('  Registry backup : ' + $(if (Test-Path -LiteralPath $script:RegBackupFile) { 'saved' } else { 'not saved' }))
         $missingIntegration = Get-MissingIntegrationFiles

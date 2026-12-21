@@ -53,6 +53,8 @@ Full hashes are in `$script:KnownGood` and `docs/technical-notes.md`.
 - The live licence check is the only success verdict.
 - ASCII/no BOM/LF for `.ps1`; CRLF for `.cmd`. Release assets are hashed, so
   they must stay byte-identical to the raw files bootstrap downloads.
+- The About helper is UI-only: never write `IDMan.exe`, never inject code, never
+  install a service or scheduled task, and never leave a background process.
 
 ## Tests
 

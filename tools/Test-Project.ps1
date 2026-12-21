@@ -148,6 +148,30 @@ Test-Case 'pattern tokens are hex bytes or wildcards' {
     }
     $true
 }
+Test-Case 'no Say call passes a bare + as its colour' {
+    # In command argument mode "Say 'text' + $x 'Green'" binds "+" to
+    # -ForegroundColor. A concatenation must be wrapped in parentheses.
+    $parseTokens = $null
+    $parseErrors = $null
+    $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile(
+        $activator, [ref]$parseTokens, [ref]$parseErrors)
+    $badCalls = @($scriptAst.FindAll({
+                param($node)
+                if ($node -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+                $name = $node.GetCommandName()
+                if ($name -ne 'Say' -and $name -ne 'Say-LogOnly') { return $false }
+                foreach ($element in $node.CommandElements) {
+                    if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                        $element.Value -eq '+') { return $true }
+                }
+                return $false
+            }, $true))
+    foreach ($call in $badCalls) {
+        Assert-True $false ('line ' + $call.Extent.StartLineNumber + ' binds + as the colour')
+    }
+    Assert-Equal 0 $badCalls.Count
+    $true
+}
 
 $knownAst = Get-Assignment $activator '$script:KnownGood'
 $patchedAst = Get-Assignment $activator '$script:KnownPatched'
@@ -240,6 +264,12 @@ Test-Case 'already-activated registry state is detected' {
     Assert-True (Test-ActivationState $otherDate) 'LstCheck was wrongly part of the fingerprint'
     $true
 }
+Test-Case 'update-check hint is a real far-future date' {
+    Assert-True ($script:FarFutureDate -match '^\d{2}/\d{2}/\d{4}$') 'LstCheck hint is not dd/MM/yyyy with a four-digit year'
+    $date = [datetime]::ParseExact($script:FarFutureDate, 'MM/dd/yyyy', $script:Invariant)
+    Assert-True ($date.Year -ge 2099) 'LstCheck hint is not far in the future (a two-digit year can read as 1999)'
+    $true
+}
 Test-Case 'SHA-256 matches the .NET implementation' {
     $expected = ([BitConverter]::ToString(
         [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes('abc')))).Replace('-', '')
@@ -290,11 +320,37 @@ Write-Host ''
 # 4. Launcher / script hygiene
 # --------------------------------------------------------------------------
 Write-Host '  Launcher and scripts' -ForegroundColor White
-Test-Case 'launcher uses CRLF line endings' {
-    $p = Join-Path $root 'IDM_Clean_Activate.cmd'
-    $text = [IO.File]::ReadAllText($p)
-    Assert-True ($text.Contains("`r`n")) 'no CRLF found'
-    Assert-True (-not ($text -match '(?<!`r)`n')) 'found a bare LF'
+Test-Case 'launchers use CRLF line endings' {
+    foreach ($name in @('IDM_Clean_Activate.cmd', 'IDM_Clean_Update.cmd')) {
+        $p = Join-Path $root $name
+        Assert-True (Test-Path -LiteralPath $p) ($name + ' is missing')
+        $text = [IO.File]::ReadAllText($p)
+        Assert-True ($text.Contains("`r`n")) ($name + ': no CRLF found')
+        Assert-True (-not ($text -match '(?<!`r)`n')) ($name + ': found a bare LF')
+    }
+    $true
+}
+Test-Case 'update launcher routes status -> activate -> About' {
+    $text = [IO.File]::ReadAllText((Join-Path $root 'IDM_Clean_Update.cmd'))
+    Assert-True ($text.Contains('IDM_Clean_Activate.ps1')) 'activator is not referenced'
+    Assert-True ($text.Contains('IDM_Clean_About.ps1')) 'About helper is not referenced'
+    Assert-True ($text.Contains('-Mode status')) 'status check is missing'
+    Assert-True ($text.Contains('-Mode activate')) 'activation is missing'
+    Assert-True ($text.Contains(':notready')) 'no guard after a cancelled activation'
+    Assert-True ($text.Contains('exit /b')) 'exit code is not propagated'
+    $true
+}
+Test-Case 'About helper targets the real About command and button' {
+    $text = [IO.File]::ReadAllText((Join-Path $root 'IDM_Clean_About.ps1'))
+    Assert-True ($text.Contains('32786')) 'About menu command 32786 is missing'
+    Assert-True ($text.Contains('1161')) 'native Check-for-Update control id 1161 is missing'
+    Assert-True ($text.Contains('Detach()')) 'native button is never restored'
+    $true
+}
+Test-Case 'About helper never reads the account name' {
+    $text = [IO.File]::ReadAllText((Join-Path $root 'IDM_Clean_About.ps1'))
+    Assert-True (-not ($text -match '(?i)\bFName\b')) 'FName is referenced'
+    Assert-True (-not ($text -match '(?i)\$env:USERNAME')) 'USERNAME is referenced'
     $true
 }
 Test-Case 'PowerShell files use LF line endings' {
@@ -330,6 +386,7 @@ Test-Case 'bootstrap, diag and watch target the same repository' {
     }
     $true
 }
+
 Write-Host ''
 
 # --------------------------------------------------------------------------

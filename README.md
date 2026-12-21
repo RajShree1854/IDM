@@ -14,7 +14,9 @@ unknown, the activator refuses and says which signature is missing.
 
 ## Two ways to activate
 
-Both do exactly the same thing. Pick whichever you prefer.
+Both do exactly the same thing. Pick whichever you prefer. There is also an
+optional [About-window button](#optional--put-the-update-button-inside-idm) for
+later checks.
 
 | | Method | Best for |
 |---|---|---|
@@ -50,7 +52,9 @@ Open **PowerShell** and run:
 irm https://raw.githubusercontent.com/achrafguemati/idm-clean-activate/main/bootstrap.ps1 | iex
 ```
 
-Approve the UAC prompt. That's it — IDM ends up registered and open.
+Approve the UAC prompt. That's it — IDM ends up registered and open. For the
+About-window button, use the [optional launcher](#optional--put-the-update-button-inside-idm)
+instead.
 
 What the bootstrap does:
 
@@ -70,6 +74,48 @@ a pipe has no file path, so it is written to disk first and run from there.
 
 > GitHub's raw CDN caches files for a few minutes. If you just published a new
 > version and the download looks stale, wait ~5 minutes and run it again.
+
+---
+
+## Optional — put the update button inside IDM
+
+IDM's **Help → About** window has a **Check for Update** button. This optional
+launcher opens that same About window and replaces only that button, while the
+window is open, with one that runs the full status/update flow.
+
+`IDMan.exe` is **not** modified. There is no background process, service,
+scheduled task or startup entry. The replacement exists only in the About window
+that the launcher opens; close it and IDM's native button is back.
+
+Keep these three files in one folder:
+
+| File | Purpose |
+|---|---|
+| `IDM_Clean_Update.cmd` | One-click entry point |
+| `IDM_Clean_Activate.ps1` | Install, patch, register, verify |
+| `IDM_Clean_About.ps1` | Opens About and swaps the button for that window |
+
+Then double-click **`IDM_Clean_Update.cmd`** (or a shortcut to it). What it does
+depends on the machine:
+
+| State | What happens |
+|---|---|
+| **No IDM installed** | Offers to install a verified official 6.43 build, activates it, then opens About |
+| **IDM installed, Trial or patch missing** | Repairs the activation, then opens About |
+| **Already registered** | Opens About immediately; no UAC prompt |
+| **You click the replacement button** | The About window closes and the normal activator console opens with the status/update prompts |
+| **You close About** | The native button is restored and the helper exits |
+
+The activator console still does the real work: it checks Tonec's official page,
+asks before updating an older build, re-applies the 30-byte patch, and ends with
+the live licence check. If the check fails, it restores the pristine backup — it
+never reports a success that IDM does not confirm.
+
+> If you open **Help → About** directly in IDM, you see IDM's original button.
+> The replacement is only in the window opened by `IDM_Clean_Update.cmd`.
+
+Requirements: the three files in the same folder, Windows PowerShell 5.1 or
+newer, and the same integrity level as IDM (normal user is fine).
 
 ---
 
@@ -240,17 +286,21 @@ IDM's own strings state it *"checks for a new release every 2 weeks"*. If it
 downloads an update, the installer replaces `IDMan.exe` and the activation is
 silently lost.
 
-**This cannot be reliably prevented.** IDM exposes no documented switch to
-disable the check, and it deliberately works around a blocked `hosts` file (its
-own strings say so). Testing showed IDM made no update connection in either the
-"due" or "not due" state, so no registry timestamp can be claimed to block it.
+**The automatic check cannot be turned off.** IDM exposes no documented switch,
+works around a blocked `hosts` file by design, and keeps contacting its home site
+even when the recorded check values are pushed forward. Blocking the server with
+a firewall rule only adds a *"Permission denied"* popup and breaks the manual
+check, so this project does **not** block it.
 
-What the activator does instead:
+What actually happens on a registered machine:
 
-- **Checks Tonec's official download page** each time it runs. If a newer 6.43
-  build exists, it asks before updating, then continues with the activation.
-- Sets `LstCheck` far in the future as a **best-effort hint**. It is not counted
-  as a success criterion, because its effect could not be verified.
+- **Automatic checks run normally and silently.** A successful check that finds
+  no newer release shows nothing at all. Only when Tonec publishes a new version
+  does IDM show its update notice; **Don't show this dialog again** hides it.
+  IDM never installs an update unless you accept it.
+- **Help → Check for updates works**, reaches Tonec and answers normally.
+- `LstCheck` is still recorded far in the future as a **best-effort hint**. It is
+  not a success criterion, and it is not claimed to stop the check.
 - **Detects** the problem instead. `status` reports `NOT recognised` or
   `NOT fully patched` as soon as the file is replaced, and the activator
   refuses to patch a layout it does not know.
@@ -288,7 +338,7 @@ sites and their file offsets for the build you have.
 | `HKCU\Software\DownloadManager\FName` | Your Windows account name (never hardcoded) |
 | `HKCU\Software\DownloadManager\LName` | *(empty)* |
 | `HKCU\Software\DownloadManager\Registered` | `1` |
-| `HKCU\Software\DownloadManager\LstCheck` | `12/31/99` (best-effort update hint) |
+| `HKCU\Software\DownloadManager\LstCheck` | `12/31/2099` (best-effort update hint) |
 | `HKLM\SOFTWARE\Wow6432Node\Internet Download Manager\AdvIntDriverEnabled2` | `1` |
 
 `idmvers` and `Serial` are removed so IDM regenerates the version string from the
@@ -321,6 +371,8 @@ so and uses the fallback above instead of claiming a restore it cannot perform.
 |------|---------|
 | `IDM_Clean_Activate.cmd` | Launcher — never closes early, always shows the result |
 | `IDM_Clean_Activate.ps1` | All the logic: install, patch, registry, verify, status, restore |
+| `IDM_Clean_Update.cmd` | Optional one-click installer/checker that ends in the About window |
+| `IDM_Clean_About.ps1` | Optional About-window button replacement; never edits `IDMan.exe` |
 | `bootstrap.ps1` | One-line downloader for `irm ... \| iex` usage |
 | `diag.ps1` | One-line read-only diagnostics runner |
 | `watch.ps1` | One-line file-change watcher |

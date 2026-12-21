@@ -41,6 +41,8 @@
    $assets = @(
        'IDM_Clean_Activate.ps1',
        'IDM_Clean_Activate.cmd',
+       'IDM_Clean_Update.cmd',
+       'IDM_Clean_About.ps1',
        'bootstrap.ps1',
        'diag.ps1',
        'watch.ps1'
@@ -65,8 +67,8 @@
 
 - Never attach `IDM_6.4x_Crack_v*.exe` or `.zip`. They are gitignored and must
   stay out of releases.
-- `IDM_Clean_Activate.cmd` must keep CRLF line endings (`.gitattributes` enforces
-  this on checkout).
+- Both `.cmd` files (`IDM_Clean_Activate.cmd`, `IDM_Clean_Update.cmd`) must keep
+  CRLF line endings (`.gitattributes` enforces this on checkout).
 - All PowerShell files are ASCII with no BOM.
 - `*.ps1` and `*.yml` are pinned to LF in `.gitattributes`, and the release
   workflow refuses CRLF. This keeps the uploaded assets byte-identical to the

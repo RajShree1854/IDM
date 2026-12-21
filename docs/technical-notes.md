@@ -60,6 +60,40 @@ CLSID locking. Activation is a binary patch plus registry values.
 | `diag` | no | no | Full diagnostic report for support |
 | `watch` | no | no | Print every change to `IDMan.exe` |
 
+### Optional About-window button
+
+`IDM_Clean_Update.cmd` is an opt-in desktop entry point. It runs `status`; when
+that fails it runs `activate` (which installs IDM if missing) and checks again.
+Only after the check passes does it start `IDM_Clean_About.ps1` hidden.
+
+The helper uses Win32 window APIs, not code injection:
+
+| Fact | Value |
+|---|---|
+| Help → About menu command | `32786` |
+| About window class | `#32770` |
+| Native button | control `1161`, `Check for &Update` |
+| About template | built in memory with `DialogBoxIndirectParamW`, not an `RT_DIALOG` resource |
+
+It posts `32786`, waits for the visible About dialog, hides control `1161` with
+`ShowWindow`, creates a standard `Button` at the same client rectangle with
+`CreateWindowEx`, subclasses that button with `SetWindowLongPtr` to catch mouse,
+Space and Enter, and restores `1161` in a `finally` block. No byte of
+`IDMan.exe` is written, no DLL is loaded into IDM, and no process stays behind
+after the About window closes.
+
+Limits:
+
+- Only the About window opened by the helper has the replacement button.
+  Opening **Help → About** directly still shows IDM's original button.
+- The helper must run at the same integrity level as IDM. An elevated IDM needs
+  an elevated helper; a normal IDM works with a normal user.
+- If the helper is killed, the native button is simply shown again the next time
+  About is opened.
+- This is a UI convenience, not a security boundary. The activator's signature,
+  byte-validation, atomic-write and live-licence checks remain the only things
+  that decide whether a patch is applied.
+
 ---
 
 ## 3. Patch engine
@@ -156,7 +190,7 @@ Target values:
 HKCU\Software\DownloadManager\FName                  (string)
 HKCU\Software\DownloadManager\LName                  (string, empty)
 HKCU\Software\DownloadManager\Registered             (dword 1)
-HKCU\Software\DownloadManager\LstCheck               (string "12/31/99")
+HKCU\Software\DownloadManager\LstCheck               (string "12/31/2099")
 HKCU\Software\DownloadManager\idmvers                (removed)
 HKCU\Software\DownloadManager\Serial                 (removed)
 HKLM\SOFTWARE\Wow6432Node\Internet Download Manager\AdvIntDriverEnabled2 (dword 1)
@@ -174,7 +208,8 @@ pretend to be the original state while actually containing the activated state.
 `Test-ActivationState` implements that check. `LstCheck` and `idmvers` are not
 part of the fingerprint because IDM updates them itself.
 
-`LstCheck` is a best-effort hint only. It is never part of the success verdict.
+`LstCheck` is a best-effort hint only. It is never part of the success verdict,
+and it is not claimed to stop IDM's automatic update check (see section 9).
 
 ---
 
@@ -235,6 +270,17 @@ disable it. The activator cannot prevent an update. It can only:
 - push `LstCheck` forward as an unverified hint,
 - detect a replaced binary via `status`,
 - refuse to patch an unknown layout.
+
+Measured on 6.43 build 20 (2026-12-06): IDM contacted `67.18.60.145:443` even
+with `LstCheck=12/31/2099`, `CheckUpdtVM=0` and `LastCheckQU` in the future. No
+registry value can therefore be claimed to disable the check. The check is
+harmless when it succeeds: with no newer release IDM shows nothing, and it never
+installs an update without consent.
+
+The update server is deliberately **not** blocked. A firewall rule or a `hosts`
+entry also breaks **Help → Check for updates**; blocking only adds a
+*"Permission denied"* popup on top of the same update. Manual checks must keep
+working, so the server stays reachable.
 
 ---
 
