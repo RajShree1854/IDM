@@ -119,14 +119,14 @@ Write-Host '  Patch table and references' -ForegroundColor White
 $sigAst = Get-Assignment $activator '$script:PatchSignatures'
 . ([scriptblock]::Create($sigAst.Extent.Text))
 
-Test-Case 'patch table has 12 signatures' {
-    Assert-Equal 12 @($script:PatchSignatures).Count
+Test-Case 'patch table has 13 signatures' {
+    Assert-Equal 13 @($script:PatchSignatures).Count
     $true
 }
-Test-Case 'patch plan totals exactly 30 bytes' {
+Test-Case 'patch plan totals exactly 33 bytes' {
     $sigBytes = (@($script:PatchSignatures) | ForEach-Object { $_.Offsets.Count * $_.Count } | Measure-Object -Sum).Sum
-    Assert-Equal 24 $sigBytes 'signature bytes'
-    Assert-Equal 30 (6 + $sigBytes) 'signature + PE bytes'
+    Assert-Equal 27 $sigBytes 'signature bytes'
+    Assert-Equal 33 (6 + $sigBytes) 'signature + PE bytes'
     $true
 }
 Test-Case 'every signature is internally consistent' {

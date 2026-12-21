@@ -173,7 +173,13 @@ $script:PatchSignatures = @(
     @{ Name = 'download nag'; Pattern = '83 3D ?? ?? ?? ?? 00 ?? 0D E8 ?? ?? ?? ?? 85 C0 0F 84'; Count = 1; Offsets = @(7); Orig = @(0x74); New = @(0xEB) },
 
     # Trial counter pair (current, maximum) in .data: 1/30 -> 0/INT_MAX.
-    @{ Name = 'trial counter'; Pattern = '01 00 00 00 1E 00 00 00'; PatchedPattern = '00 00 00 00 FF FF FF 7F'; Count = 1; Offsets = @(0,4,5,6,7); Orig = @(0x01,0x1E,0x00,0x00,0x00); New = @(0x00,0xFF,0xFF,0xFF,0x7F) }
+    @{ Name = 'trial counter'; Pattern = '01 00 00 00 1E 00 00 00'; PatchedPattern = '00 00 00 00 FF FF FF 7F'; Count = 1; Offsets = @(0,4,5,6,7); Orig = @(0x01,0x1E,0x00,0x00,0x00); New = @(0x00,0xFF,0xFF,0xFF,0x7F) },
+
+    # Automatic update timer: the LastCheckQU helper decides whether the
+    # 2-minute automatic update check should start. Patch its entry to
+    # `xor eax,eax; ret` so the automatic check never runs. The manual
+    # Help > Check for updates command does not use this helper.
+    @{ Name = 'auto update timer'; Pattern = '?? ?? ?? 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 83 EC 10 53 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 00 00 00 89 65 F0 89 4D E4 C7 45 FC 00 00 00 00 C7 45 EC 04 00 00 00 8D 45 EC 50 8D 4D E8 51 6A 00 6A 00 68 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 52 FF 15 ?? ?? ?? ?? 85 C0 75 42 8B 45 E8 99 8B F0 8B FA 6A 00 E8 ?? ?? ?? ?? 83 C4 04 99 2B C6 1B D7 6A 00 68 80 51 01 00 52 50 E8 ?? ?? ?? ?? B9 06 00 00 00 3B C8 1B C0 F7 D8'; Count = 1; Offsets = @(0,1,2); Orig = @(0x55,0x8B,0xEC); New = @(0x33,0xC0,0xC3) }
 )
 
 # Base plan size: 2 checksum bytes + 4 certificate bytes that are non-zero on
@@ -194,21 +200,21 @@ $script:FarFutureDate = '12/31/2099'
 $script:KnownGood = @{
     'CD14784A3B8AD439E423083229709CC0881C0B794A8AB6F49C357639336BD1F5' = [pscustomobject]@{
         Label   = '6.43.19.2'
-        Patched = 'BF64852A895952625560D29DFADC77BAFF183DFEEF0AD8FBAA054DFCD8992C07'
+        Patched = '7E5B7D79E2BF3B7983C2AB08644CE9B08F483183258F2557E06D14A797AD07CF'
     }
     '8C7DD0642C2B8D5F3E12E762B718842ED54D26AE1567AD60A02C1B4FE7E8E099' = [pscustomobject]@{
         Label   = '6.43.20.2'
-        Patched = '7DC3C3428956E33606548468D485B3663BCB732F2AED30B46529DB2FEF88631C'
+        Patched = 'A7F659D387BD7565FD973A94BDBFCDA0474B68632B1804DB5E6365BEE60B62DB'
     }
     'B5D1156CF5C2503BC87FC8A43A9BA9D87ADB21FE7E00D4FD0839FED14F0601B2' = [pscustomobject]@{
         Label   = '6.43.21.8'
-        Patched = '65FDC26512A9118C09C2366CA30078CF24F3458F282DC2EA9ADA0EDD3ADDA535'
+        Patched = '07F3406A5A6A72F33D27E74E7D7F9C3A06E802DC80C6E3183BAB52CA871C87BC'
     }
 }
 $script:KnownPatched = @{
-    'BF64852A895952625560D29DFADC77BAFF183DFEEF0AD8FBAA054DFCD8992C07' = '6.43.19.2'
-    '7DC3C3428956E33606548468D485B3663BCB732F2AED30B46529DB2FEF88631C' = '6.43.20.2'
-    '65FDC26512A9118C09C2366CA30078CF24F3458F282DC2EA9ADA0EDD3ADDA535' = '6.43.21.8'
+    '7E5B7D79E2BF3B7983C2AB08644CE9B08F483183258F2557E06D14A797AD07CF' = '6.43.19.2'
+    'A7F659D387BD7565FD973A94BDBFCDA0474B68632B1804DB5E6365BEE60B62DB' = '6.43.20.2'
+    '07F3406A5A6A72F33D27E74E7D7F9C3A06E802DC80C6E3183BAB52CA871C87BC' = '6.43.21.8'
 }
 
 # Pinned fallback installers, tried in order. The first entry is Tonec's
@@ -1291,7 +1297,30 @@ function Invoke-IdmPreflight {
             }
             catch {
                 Say ('        update failed: ' + $_.Exception.Message) 'Yellow'
-                Say '        continuing with the installed build.' 'Gray'
+                $afterVer = if (Test-Path -LiteralPath $script:IDMExe) { Get-IdmVersion $script:IDMExe } else { $null }
+                $afterPlan = if ($afterVer) {
+                    try { Get-PatchPlan ([IO.File]::ReadAllBytes($script:IDMExe)) } catch { $null }
+                }
+                else { $null }
+                $afterOk = ($afterPlan -and $afterPlan.Missing.Count -eq 0 -and $afterPlan.Bad.Count -eq 0)
+                if ($afterVer -and $afterOk) {
+                    $installed = $afterVer
+                    Say ('        continuing with the installed build ' + (Format-Version $installed) + '.') 'Gray'
+                }
+                elseif (-not $Force -and -not $script:NoNetwork) {
+                    Say '        the installed build is not recognised; falling back to a known-good build ...' 'Yellow'
+                    try {
+                        Install-KnownGoodIdm
+                        $installed = Get-IdmVersion $script:IDMExe
+                        Say ('        installed fallback: ' + (Format-Version $installed)) 'DarkGray'
+                    }
+                    catch {
+                        throw ('Could not update or restore a known-good IDM build: ' + $_.Exception.Message)
+                    }
+                }
+                else {
+                    Say '        continuing without the automatic fallback (-Force).' 'Gray'
+                }
             }
         }
         else {
@@ -1536,7 +1565,12 @@ switch ($Mode) {
         Say ('  idmvers         : ' + $(if ($null -eq $idmvers) { '<absent>' } else { $idmvers }))
         Say ('  AdvIntDriver    : ' + $(if ($null -eq (Get-RegValue $script:HklmIdm 'AdvIntDriverEnabled2')) { '<absent>' } else { Get-RegValue $script:HklmIdm 'AdvIntDriverEnabled2' }))
         Say ('  Update check    : last recorded ' + $(if ($null -eq $lstCheck) { '<absent>' } else { $lstCheck }) + ' (best-effort hint only)')
-        Say '  Auto update     : IDM checks on its own and this cannot be turned off without breaking the manual check' 'DarkGray'
+        if ($supported -and $patched -eq $plan.Total) {
+            Say '  Auto update     : blocked by patch (manual Help > Check for updates still works)' 'DarkGray'
+        }
+        else {
+            Say '  Auto update     : not blocked until activation patches this build' 'Yellow'
+        }
         Say ('  Backup          : ' + $(if ($backup) { (Split-Path -Leaf $backup) + '  (' + (Format-Version (Get-IdmVersion $backup)) + ', pristine)' } else { 'none found' }))
         Say ('  Registry backup : ' + $(if (Test-Path -LiteralPath $script:RegBackupFile) { 'saved' } else { 'not saved' }))
         $missingIntegration = Get-MissingIntegrationFiles

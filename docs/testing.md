@@ -20,7 +20,7 @@ It exits `0` only when every check passes.
 ## What the harness covers
 
 - **Syntax** — every `.ps1` in the repo parses cleanly.
-- **Patch table** — exactly 12 signatures, 24 signature bytes, 30 bytes including
+- **Patch table** — exactly 13 signatures, 27 signature bytes, 33 bytes including
   the 6 PE header bytes; every signature has matching `Offsets`/`Orig`/`New`
   counts; every pattern token is hex or `??`.
 - **Known-good references** - every verified build, valid SHA-256 strings, and a
@@ -51,7 +51,7 @@ Run these from an elevated prompt on a real Windows machine. `status`,
 | 5 | `IDM_Clean_Activate.cmd diag` | Full report, no writes |
 | 6 | `IDM_Clean_Activate.cmd watch -Seconds 5` | Header, no writes, exits |
 | 7 | `IDM_Clean_Activate.cmd` | 7 steps, 8 checks, `REGISTERED`, IDM running |
-| 8 | `IDM_Clean_Activate.cmd status` | `Patched bytes: 30 / 30`, licence `Full` |
+| 8 | `IDM_Clean_Activate.cmd status` | `Patched bytes: 33 / 33`, licence `Full`, `Auto update : blocked by patch (manual Help > Check for updates still works)` |
 | 9 | `IDM_Clean_Activate.cmd restore -Preview` | Plan only, nothing changed |
 | 10 | `IDM_Clean_Activate.cmd restore` | Binary and registry restored, updates active |
 | 11 | `IDM_Clean_Activate.cmd` again | Re-registers, backup reused, checks pass |
@@ -60,18 +60,20 @@ Run these from an elevated prompt on a real Windows machine. `status`,
 
 ### Automatic update check
 
-Measured on 6.43 build 20: IDM contacts its update server even with `LstCheck`,
-`CheckUpdtVM` and `LastCheckQU` pushed forward, so no registry value is claimed
-to disable the check. Verify the honest behaviour instead:
+The activator patches the helper that arms IDM's automatic update timer, so the
+automatic check never runs; manual **Help → Check for updates** is a separate path
+and must keep working. Verify after activation and again after restarting IDM:
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Let IDM run for ~15 minutes after activation | No popup; a silent check with no newer release shows nothing |
-| 2 | **Help → Check for updates** | Connects normally, "You are using the latest version" |
-| 3 | Check the download list | No "Permission denied" box, no forced upgrade |
+| 1 | Activate and confirm `status` | `Patched bytes: 33 / 33`, `Auto update : blocked by patch (manual Help > Check for updates still works)` |
+| 2 | Restart IDM and let it run (or set `LastCheckQU` old/missing) | No automatic update check or "New version ... available" notice |
+| 3 | **Help → Check for updates** | Connects normally; "You are using the latest version" or shows the update dialog if a newer release exists |
+| 4 | Check the download list | No "Permission denied" box, no forced upgrade |
 
 Do not add a firewall rule or `hosts` entry to "prove" the check is off: that also
-breaks the manual check, which is the behaviour being protected.
+breaks the manual check. The block is in `IDM_Clean_Activate.ps1`'s 13th patch
+signature and returns after every activation/restart.
 
 ### About-window button (optional)
 

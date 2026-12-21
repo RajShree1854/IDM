@@ -106,9 +106,10 @@ and scans the file bytes as text, so no managed copy of 6.7 MB is needed beyond
 the byte array itself.
 
 Each signature declares how many times it must match. A different count means
-"not this build" and aborts the run. There are **12 signatures**; the
-registration-check signature matches twice. Together they cover **24 bytes**.
-Two PE header changes add **2 + 4 = 6 bytes**, for **30 bytes total**.
+"not this build" and aborts the run. There are **13 signatures**; the
+registration-check signature matches twice. Together they cover **27 bytes**.
+Two PE header changes add **2 + 4 = 6 bytes**, for **33 bytes total**. The last
+signature is the automatic-update timer helper patch (section 9).
 
 ### Patch plan
 
@@ -209,7 +210,8 @@ pretend to be the original state while actually containing the activated state.
 part of the fingerprint because IDM updates them itself.
 
 `LstCheck` is a best-effort hint only. It is never part of the success verdict,
-and it is not claimed to stop IDM's automatic update check (see section 9).
+and it is not what stops IDM's automatic update check; the binary patch in
+section 9 disables that check, while manual checks stay separate.
 
 ---
 
@@ -261,26 +263,40 @@ is **never** printed or logged in clear text: every display path uses
 
 ---
 
-## 9. Update reality
+## 9. Update checks
 
-IDM checks for updates on its own schedule and there is no documented switch to
-disable it. The activator cannot prevent an update. It can only:
+IDM's automatic update check is controlled by a timer. At startup (and from the
+other arming site), a small helper reads `LastCheckQU`; if the value is missing
+or more than 6 days old it returns 1 and the caller arms timer 5 for a background
+update check. Since build 21:
 
-- offer the newest official build before patching,
-- push `LstCheck` forward as an unverified hint,
-- detect a replaced binary via `status`,
-- refuse to patch an unknown layout.
+- the helper is at `0x459f30` (build 20: `0x4574b0`), called from two places
+  that arm timer 5;
+- the manual **Help → Check for updates** command (`0x8013`) goes through
+  handler `0x47a5c0 → CheckUpdate(bl=0)`, a separate path with its own dialog;
+- the automatic path arrives via timer 5 → `CheckUpdate(bl=1)`, which stays
+  silent when no newer release exists and can show the update notice when one
+  does.
 
-Measured on 6.43 build 20 (2026-12-06): IDM contacted `67.18.60.145:443` even
-with `LstCheck=12/31/2099`, `CheckUpdtVM=0` and `LastCheckQU` in the future. No
-registry value can therefore be claimed to disable the check. The check is
-harmless when it succeeds: with no newer release IDM shows nothing, and it never
-installs an update without consent.
+The activator's 13th signature matches the helper entry and overwrites its
+prologue (`PUSH EBP; MOV EBP,ESP` = `55 8B EC`) with `XOR EAX,EAX; RET`
+(`33 C0 C3`). The helper therefore always returns 0, timer 5 is never armed,
+and the automatic update check/notice never runs. Manual **Help → Check for
+updates** does not call this helper and keeps working (tested on build 21:
+it reports "You are using the latest version" and can show the update dialog
+when a newer release exists). The patch is applied to the installed binary on
+every activation, so the block returns after IDM restarts.
 
-The update server is deliberately **not** blocked. A firewall rule or a `hosts`
-entry also breaks **Help → Check for updates**; blocking only adds a
-*"Permission denied"* popup on top of the same update. Manual checks must keep
-working, so the server stays reachable.
+Earlier measurement on 6.43 build 20 (2026-12-06) showed IDM contacted
+`67.18.60.145:443` even with `LstCheck=12/31/2099`, `CheckUpdtVM=0` and
+`LastCheckQU` pushed forward, which is why this is done as a code patch rather
+than a registry value. A firewall rule or `hosts` entry is still deliberately
+**not** used: it breaks manual checks and adds a *"Permission denied"* popup.
+
+Updates are not blocked by this patch. The activator still always tries the
+newest official build first; if a future build changes the helper or any other
+signature, the patch engine reports the missing signature and falls back to the
+last verified working build (or refuses safely when no fallback applies).
 
 ---
 
@@ -288,9 +304,9 @@ working, so the server stays reachable.
 
 | Build | Pristine `IDMan.exe` | Patched result |
 |---|---|---|
-| 6.43.19.2 | `CD14784A3B8AD439E423083229709CC0881C0B794A8AB6F49C357639336BD1F5` | `BF64852A895952625560D29DFADC77BAFF183DFEEF0AD8FBAA054DFCD8992C07` |
-| 6.43.20.2 | `8C7DD0642C2B8D5F3E12E762B718842ED54D26AE1567AD60A02C1B4FE7E8E099` | `7DC3C3428956E33606548468D485B3663BCB732F2AED30B46529DB2FEF88631C` |
-| 6.43.21.8 | `B5D1156CF5C2503BC87FC8A43A9BA9D87ADB21FE7E00D4FD0839FED14F0601B2` | `65FDC26512A9118C09C2366CA30078CF24F3458F282DC2EA9ADA0EDD3ADDA535` |
+| 6.43.19.2 | `CD14784A3B8AD439E423083229709CC0881C0B794A8AB6F49C357639336BD1F5` | `7E5B7D79E2BF3B7983C2AB08644CE9B08F483183258F2557E06D14A797AD07CF` |
+| 6.43.20.2 | `8C7DD0642C2B8D5F3E12E762B718842ED54D26AE1567AD60A02C1B4FE7E8E099` | `A7F659D387BD7565FD973A94BDBFCDA0474B68632B1804DB5E6365BEE60B62DB` |
+| 6.43.21.8 | `B5D1156CF5C2503BC87FC8A43A9BA9D87ADB21FE7E00D4FD0839FED14F0601B2` | `07F3406A5A6A72F33D27E74E7D7F9C3A06E802DC80C6E3183BAB52CA871C87BC` |
 
 `selftest` patches the pristine backup in memory and compares the result with the
 expected patched hash.

@@ -17,28 +17,37 @@ project uses semantic versioning.
 - Tests for the update launcher, the About-window command/control IDs, and the
   rule that the helper never reads the account name.
 
+- Disabled IDM's automatic update check with a 13th binary signature: the
+  `LastCheckQU` helper that arms the automatic update timer now always returns
+  0 (`33 C0 C3`). The automatic update dialog never appears; manual **Help →
+  Check for updates** still works because it uses a separate path.
+
 ### Fixed
 
 - A fresh install failed while verifying the downloaded installer: the message
   passed a bare `+` as the colour argument, so `Write-Host` rejected it. The
   concatenation is now parenthesised, and a test fails the suite if any `Say`
   call ever binds `+` as a colour again.
+- If updating an existing install produced an unrecognised build, the update
+  catch previously reported "continuing with the installed build" without
+  restoring a working one. It now validates the result and automatically falls
+  back to the verified known-good installer when the new build cannot be
+  patched.
 
 ### Changed
 
 - The firewall-style update block is gone: **Help → Check for updates** works
-  again. Measurement showed IDM contacted its update server even with `LstCheck`,
-  `CheckUpdtVM` and `LastCheckQU` pushed forward, so the automatic check is not
-  claimed to be disabled anywhere. A successful check with no newer release is
-  silent; only a real new release shows IDM's notice.
+  again. The automatic check is now disabled by the binary patch above; no
+  firewall rule or `hosts` entry is used.
 - `LstCheck` now uses a four-digit year (`12/31/2099`) so IDM cannot read it as
   1999 and treat the hint as overdue.
-- `status` states plainly that the automatic check is IDM-managed and cannot be
-  turned off without breaking the manual check.
+- `status` reports `Auto update : blocked by patch (manual Help > Check for
+  updates still works)` when the build is fully patched, otherwise says it is
+  not blocked until activation patches that build.
 - The trial-branch signature now wildcards its trailing `lea` displacement, so
-  IDM 6.43 build 21 (6.43.21.8) is recognised and patched. The plan is still
-  30 bytes and build 20 remains verified. Build 21's pristine and patched hashes
-  are in the known-good tables.
+  IDM 6.43 build 21 (6.43.21.8) is recognised and patched. The patch plan is now
+  33 bytes (27 signature + 6 PE bytes) and all three builds remain verified.
+  Updated the known-good hashes for builds 19.2, 20.2 and 21.8.
 
 ## [3.14.0] - 2026-12-06
 

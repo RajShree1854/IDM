@@ -107,7 +107,7 @@ depends on the machine:
 | **You close About** | The native button is restored and the helper exits |
 
 The activator console still does the real work: it checks Tonec's official page,
-asks before updating an older build, re-applies the 30-byte patch, and ends with
+asks before updating an older build, re-applies the 33-byte patch, and ends with
 the live licence check. If the check fails, it restores the pristine backup — it
 never reports a success that IDM does not confirm.
 
@@ -203,11 +203,12 @@ already the latest, it does not prompt at all.
 
 | Guard | Behaviour |
 |---|---|
-| Signature discovery | All 12 signatures must match their exact expected counts |
+| Signature discovery | All 13 signatures must match their exact expected counts |
 | Byte validation | Every target byte must be the original or already-patched value |
 | Unknown layout | Refuses to write; reports the missing signature and the build version |
 | Atomic write | Bytes go to a temp file, are hash-verified, then replace `IDMan.exe` |
 | Rollback | A pristine `IDMan.exe.BAK` of the same build is kept |
+| Auto update block | Automatic update checks are disabled by patch; **Help → Check for updates** remains manual and working |
 | Live check | If IDM does not report a full licence, the pristine backup is restored automatically |
 | Registry restore | Original values are saved before the first change and restored by `restore` |
 | Installer trust | Tonec Authenticode signature, plus SHA-256 for pinned fallbacks |
@@ -223,14 +224,14 @@ missing signature or a bad byte — an unrecognised binary is never written.
 Activation ends with a real live check, not a guess:
 
 ```text
-[ OK ] patch signatures matched  (6.43.20.2 (30 bytes))
-[ OK ] binary patches applied  (30/30, known-good hash)
-[ OK ] signature stripped (no tamper flag)  (6726656 bytes)
+[ OK ] patch signatures matched  (6.43.21.8 (33 bytes))
+[ OK ] binary patches applied  (33/33, known-good hash)
+[ OK ] signature stripped (no tamper flag)  (7234048 bytes)
 [ OK ] FName matches your account  (a***a)
 [ OK ] Registered = 1  (1)
 [ OK ] AdvIntDriverEnabled2 = 1  (1)
 [ OK ] IDM starts without complaining  (running)
-[ OK ] IDM reports a full licence  (v6.43b20 Full)
+[ OK ] IDM reports a full licence  (v6.43b21 Full)
 
 REGISTERED - IDM now has a full, permanent licence.
 ```
@@ -251,7 +252,7 @@ troubleshooting table below shows the repair.
 
 ## How the version-agnostic patch works
 
-There are **no fixed file offsets**. Each of the 12 signatures describes the
+There are **no fixed file offsets**. Each of the 13 signatures describes the
 surrounding instructions and data, with `??` wildcards for addresses that move
 between builds. The engine scans `IDMan.exe` and patches only when every
 signature matches exactly the expected number of times.
@@ -286,27 +287,32 @@ IDM's own strings state it *"checks for a new release every 2 weeks"*. If it
 downloads an update, the installer replaces `IDMan.exe` and the activation is
 silently lost.
 
-**The automatic check cannot be turned off.** IDM exposes no documented switch,
-works around a blocked `hosts` file by design, and keeps contacting its home site
-even when the recorded check values are pushed forward. Blocking the server with
-a firewall rule only adds a *"Permission denied"* popup and breaks the manual
-check, so this project does **not** block it.
+IDM's own automatic update check is disabled by the activator's binary patch:
+the helper that decides whether to arm IDM's automatic update timer is patched to
+always return 0, so the automatic check never runs and its *"New version ... is
+available"* notice never appears. This is a code patch, not a registry guess, so
+it survives IDM restarts and works after a reinstall/re-activation.
 
-What actually happens on a registered machine:
+What happens on a registered machine:
 
-- **Automatic checks run normally and silently.** A successful check that finds
-  no newer release shows nothing at all. Only when Tonec publishes a new version
-  does IDM show its update notice; **Don't show this dialog again** hides it.
-  IDM never installs an update unless you accept it.
-- **Help → Check for updates works**, reaches Tonec and answers normally.
+- **No automatic update checks or notices.** IDM's background timer is never
+  armed.
+- **Help → Check for updates still works.** It uses a separate command path, so
+  you can check manually whenever you choose. If Tonec has a newer build, IDM
+  shows its update dialog so you can decide; IDM never installs an update unless
+  you accept it.
+- **Updates are not blocked.** The next time you activate, the activator tries
+  the newest official build first. If a future build's layout is recognised it
+  is patched; if not, the activator restores/uses the last 100%-working pinned
+  build instead of leaving IDM unactivated.
 - `LstCheck` is still recorded far in the future as a **best-effort hint**. It is
-  not a success criterion, and it is not claimed to stop the check.
-- **Detects** the problem instead. `status` reports `NOT recognised` or
-  `NOT fully patched` as soon as the file is replaced, and the activator
-  refuses to patch a layout it does not know.
+  not a success criterion; the binary patch is what disables the automatic check.
+- **Refuses unknown layouts safely.** `status` reports `NOT recognised` or
+  `NOT fully patched` if `IDMan.exe` is replaced, and the activator never writes
+  to a layout it does not recognise.
 
-If IDM updates itself, run the activator again. It will offer the latest official
-build (or use the one already installed) and patch it with the signature engine.
+No firewall rule or `hosts` entry is used: that would break **Help → Check for
+updates** and add a *"Permission denied"* popup.
 
 ---
 
@@ -323,8 +329,9 @@ build (or use the one already installed) and patch it with the signature engine.
 | Trial-expired branch | `JNZ` → `NOP` + `JMP` | Always takes the registered path |
 | Download nag | `JE` → `JMP` | Skips the *"main IDM executive file is damaged"* box |
 | Trial counter pair | `1 / 30` → `0 / INT_MAX` | Overrides the stored trial counter |
+| Automatic update timer | helper returns 1 → always returns 0 (`XOR EAX,EAX; RET`) | Disables IDM's automatic update check and popup; manual **Help → Check for updates** stays separate and working |
 
-That is **30 bytes**: 24 signature bytes across 12 signatures, plus 6 PE
+That is **33 bytes**: 27 signature bytes across 13 signatures, plus 6 PE
 header bytes. The exact patterns and expected match counts live in
 `$script:PatchSignatures` at the top of the script; `diag` prints the resolved
 sites and their file offsets for the build you have.
@@ -407,10 +414,10 @@ so and uses the fallback above instead of claiming a restore it cannot perform.
 | `signatures did not match` / `not recognised` | The engine refused to write because this build's code layout differs. Nothing was changed. Run `diag` and send the output. `-Force` skips the automatic fallback but still never writes an unrecognised binary |
 | Activator asks *"Update IDM to the latest build and continue?"* | **Y** downloads and installs the latest official build, then activates it. **N** keeps the installed build and activates that |
 | *"Could not check for a newer build"* | The official page was unreachable or blocked. The activator uses the installed build and continues |
-| *"Update failed"* | The latest installer could not be downloaded or verified. The activator continues with the installed build. Try again later, or install IDM manually |
+| *"Update failed"* | The latest installer could not be downloaded, verified, or its layout was not recognised. The activator automatically falls back to the last verified working build, then activates it. Try again later if needed |
 | `installed file was modified by another tool` | If `IDMan.exe.BAK` is a pristine **signed** copy of the same build, it is restored automatically before patching. Otherwise the verified fallback installer is used |
 | IDM updated itself and shows Trial again | Run the activator again; updates replace `IDMan.exe` |
-| **"The main IDM executive file is damaged"** box appears during a download | Run the activator again; `status` must show `Patched bytes: 30 / 30` |
+| **"The main IDM executive file is damaged"** box appears during a download | Run the activator again; `status` must show `Patched bytes: 33 / 33` |
 | `IDM cannot find N file(s) that are necessary for browser and system integration` | Not a licence problem. Run `status` to see which files are missing, then repair with the official installer for your build (`idman643build20.exe /skipdlgs`) and run the activator again. Your licence is not lost |
 | Antivirus blocks the file | The patch modifies a signed binary. Add an exclusion or use `restore` |
 
@@ -424,7 +431,7 @@ Run the whole offline suite (no admin, never touches the IDM folder):
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Project.ps1
 ```
 
-It checks syntax, the signature table (12 signatures / 24 bytes + 6 PE bytes),
+It checks syntax, the signature table (13 signatures / 27 bytes + 6 PE bytes),
 the known-good hash tables, version handling, PE parsing, launcher hygiene, and
 PSScriptAnalyzer when installed. If a pristine `IDMan.exe.BAK` exists it also
 runs the real patch-engine selftest.

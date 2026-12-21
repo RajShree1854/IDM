@@ -13,7 +13,7 @@ Use this when working on the activator itself. Read `AGENTS.md` first.
    entries, default folders).
 2. Offer install/update from Tonec's page; verify the installer signature.
 3. Back up the pristine `IDMan.exe` to `IDMan.exe.BAK`.
-4. Patch 30 bytes found by signature, strip the certificate table, truncate at
+4. Patch 33 bytes found by signature, strip the certificate table, truncate at
    the last PE section.
 5. Save and set registry values.
 6. Verify the file, registry and a live IDM launch (`idmvers` must say `Full`).
@@ -21,7 +21,7 @@ Use this when working on the activator itself. Read `AGENTS.md` first.
 
 ## Patch table
 
-12 signatures, 24 signature bytes, plus 2 checksum + 4 certificate bytes = 30.
+13 signatures, 27 signature bytes, plus 2 checksum + 4 certificate bytes = 33.
 
 Groups:
 
@@ -32,13 +32,15 @@ Groups:
 - trial branch (`JNZ` → `NOP`+`JMP`), 2 bytes
 - download nag (`JE` → `JMP`), 1 byte
 - trial counter pair, 5 bytes
+- automatic update timer helper (`PUSH EBP; MOV EBP,ESP` → `XOR EAX,EAX; RET`), 3 bytes; disables automatic checks while manual Help → Check for updates remains separate and working
 
 Known-good:
 
 | Build | Pristine | Patched |
 |---|---|---|
-| 6.43.19.2 | `CD14784A…D1F5` | `BF64852A…2C07` |
-| 6.43.20.2 | `8C7DD064…E099` | `7DC3C342…631C` |
+| 6.43.19.2 | `CD14784A…D1F5` | `7E5B7D79…07CF` |
+| 6.43.20.2 | `8C7DD064…E099` | `A7F659D3…62DB` |
+| 6.43.21.8 | `B5D1156C…01B2` | `07F3406A…87BC` |
 
 Full hashes are in `$script:KnownGood` and `docs/technical-notes.md`.
 

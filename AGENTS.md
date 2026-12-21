@@ -75,7 +75,7 @@ with `Start-Process -Verb RunAs -Wait` and read
 - Bug fixes and documentation are normal changes.
 - New modes, new flags, changed defaults, or changed restore semantics are
   feature changes: confirm with the user first.
-- Any change to `$script:PatchSignatures` must keep the plan at 30 bytes unless
+- Any change to `$script:PatchSignatures` must keep the plan at 33 bytes unless
   the change is deliberate and the docs, tests and known-good hashes are updated
   together.
 - Any change to the registry targets must update `$script:RegTargets`, the README
