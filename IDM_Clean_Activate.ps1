@@ -52,7 +52,7 @@ catch { }
 # is written for it; remove only if a PowerShell host cannot handle it.
 Set-StrictMode -Version 2.0
 
-$script:Version = '3.14.0'
+$script:Version = '3.15.0'
 $script:Invariant = [Globalization.CultureInfo]::InvariantCulture
 $script:PreviewOnly = [bool]($Preview -or $WhatIf -or ($Mode -eq 'preview'))
 $script:NoNetwork = [bool]$NoNetwork

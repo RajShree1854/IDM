@@ -6,6 +6,8 @@ project uses semantic versioning.
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-21
+
 ### Added
 
 - Optional `IDM_Clean_Update.cmd` desktop entry point. It checks the current
